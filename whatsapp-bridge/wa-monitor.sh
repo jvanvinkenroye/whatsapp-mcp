@@ -31,8 +31,8 @@ tail -F "$LOG_FILE" 2>/dev/null | while read -r line; do
     if echo "$line" | grep -qi "logged out\|scan QR code"; then
         osascript -e 'display notification "WhatsApp Session abgelaufen - QR-Code scannen!" with title "WhatsApp Bridge"'
         ntfy_notify "WhatsApp Bridge ausgeloggt" \
-          "Session auf $(hostname -s) abgelaufen. QR-Code scannen um neu einzuloggen."
+          "Session auf $(/usr/sbin/scutil --get LocalHostName 2>/dev/null || hostname -s) abgelaufen. QR-Code scannen um neu einzuloggen."
         pushover_notify "WhatsApp Bridge ausgeloggt" \
-          "Session auf $(hostname -s) abgelaufen. QR-Code scannen um neu einzuloggen."
+          "Session auf $(/usr/sbin/scutil --get LocalHostName 2>/dev/null || hostname -s) abgelaufen. QR-Code scannen um neu einzuloggen."
     fi
 done
