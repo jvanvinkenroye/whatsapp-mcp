@@ -60,7 +60,7 @@ func scheduleMediaDownload(client *whatsmeow.Client, messageStore *MessageStore,
 		time.Sleep(300 * time.Millisecond)
 		_, _, _, path, err := downloadMedia(client, messageStore, messageID, chatJID)
 		if err != nil {
-			slog.Debug("auto-download failed", "message_id", messageID, "err", err)
+			slog.Warn("auto-download failed", "message_id", messageID, "err", err)
 		} else {
 			slog.Info("auto-downloaded media", "path", path)
 		}
@@ -592,14 +592,13 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 		return false, "", "", "", fmt.Errorf("failed to create chat directory: %v", err)
 	}
 
-	localPath := filepath.Join(chatDir, filename)
+	localPath, exists := mediaPath(chatDir, filename, fileSHA256)
 	absPath, err := filepath.Abs(localPath)
 	if err != nil {
 		return false, "", "", "", fmt.Errorf("failed to get absolute path: %v", err)
 	}
 
-	// Return cached file if it already exists
-	if _, err := os.Stat(localPath); err == nil {
+	if exists {
 		return true, mediaType, filename, absPath, nil
 	}
 
@@ -644,15 +643,6 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 
 	slog.Info("media downloaded", "path", absPath, "bytes", len(mediaData))
 	return true, mediaType, filename, absPath, nil
-}
-
-// extractDirectPathFromURL extracts the direct path component from a WhatsApp media URL.
-func extractDirectPathFromURL(url string) string {
-	parts := strings.SplitN(url, ".net/", 2)
-	if len(parts) < 2 {
-		return url
-	}
-	return "/" + strings.SplitN(parts[1], "?", 2)[0]
 }
 
 // startRESTServer registers all API handlers and starts the HTTP server.

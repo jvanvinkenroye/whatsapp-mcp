@@ -12,10 +12,10 @@ This is the WhatsApp Bridge component of a WhatsApp MCP (Model Context Protocol)
 
 ```bash
 # Run the WhatsApp bridge
-go run main.go
+go run .
 
 # Build the application
-go build -o whatsapp-bridge main.go
+go build -o whatsapp-bridge .
 
 # Format code
 go fmt ./...

@@ -29,7 +29,7 @@ mkdir -p "$INSTALL_DIR"
 # Build Go bridge
 echo "Building WhatsApp bridge..."
 cd "$SCRIPT_DIR"
-go build -o whatsapp-bridge main.go
+go build -o whatsapp-bridge .
 echo "✓ Bridge built"
 
 # Create uv environment

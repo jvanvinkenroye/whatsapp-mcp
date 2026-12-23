@@ -13,7 +13,7 @@ Go-Anwendung, die via [whatsmeow](https://github.com/tulir/whatsmeow) eine Verbi
 
 ```bash
 # Go-Bridge bauen
-go build -o whatsapp-bridge main.go
+go build -o whatsapp-bridge .
 
 # wa-CLI installieren
 uv tool install --force .

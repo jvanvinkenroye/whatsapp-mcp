@@ -55,7 +55,7 @@ cd whatsapp-mcp
 
 ```bash
 cd whatsapp-bridge
-go build -o whatsapp-bridge main.go
+go build -o whatsapp-bridge .
 ./whatsapp-bridge
 ```
 
@@ -169,7 +169,7 @@ rm ~/.local/share/wa/messages.db ~/.local/share/wa/whatsapp.db
 **Windows:** CGO must be enabled and a C compiler installed (e.g. via [MSYS2](https://www.msys2.org/)):
 ```bash
 go env -w CGO_ENABLED=1
-go run main.go
+go run .
 ```
 
 For Claude Desktop integration issues, see the [MCP documentation](https://modelcontextprotocol.io/quickstart/server#claude-for-desktop-integration-issues).
