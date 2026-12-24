@@ -233,6 +233,10 @@ func NewMessageStore() (*MessageStore, error) {
 		db.Close()
 		return nil, fmt.Errorf("failed to create tables: %v", err)
 	}
+	if err := createChatInfoTable(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to create tables: %v", err)
+	}
 
 	return &MessageStore{db: db}, nil
 }
@@ -949,6 +953,10 @@ func main() {
 	}
 
 	slog.Info("connected to WhatsApp")
+
+	infoCtx, stopInfo := context.WithCancel(context.Background())
+	defer stopInfo()
+	go keepChatInfoFresh(infoCtx, client, messageStore)
 
 	srv := startRESTServer(client, messageStore, defaultPort)
 
