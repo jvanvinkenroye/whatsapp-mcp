@@ -229,6 +229,11 @@ func NewMessageStore() (*MessageStore, error) {
 		return nil, fmt.Errorf("failed to create tables: %v", err)
 	}
 
+	if err := createExtrasTables(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to create tables: %v", err)
+	}
+
 	return &MessageStore{db: db}, nil
 }
 
@@ -330,7 +335,7 @@ func (store *MessageStore) GetMediaInfo(id, chatJID string) (string, string, str
 	return mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength, err
 }
 
-// extractTextContent extracts plain text from a protobuf message.
+// extractTextContent extracts text or the media caption from a protobuf message.
 func extractTextContent(msg *waProto.Message) string {
 	if msg == nil {
 		return ""
@@ -341,7 +346,9 @@ func extractTextContent(msg *waProto.Message) string {
 	if ext := msg.GetExtendedTextMessage(); ext != nil {
 		return ext.GetText()
 	}
-	return ""
+	// Media captions; at most one of these is set.
+	return msg.GetImageMessage().GetCaption() + msg.GetVideoMessage().GetCaption() +
+		msg.GetDocumentMessage().GetCaption()
 }
 
 // extractMediaInfo extracts media metadata from a protobuf message.
@@ -352,15 +359,15 @@ func extractMediaInfo(msg *waProto.Message) (mediaType string, filename string, 
 
 	if img := msg.GetImageMessage(); img != nil {
 		return "image", "image_" + time.Now().Format("20060102_150405") + ".jpg",
-			img.GetURL(), img.GetMediaKey(), img.GetFileSHA256(), img.GetFileEncSHA256(), img.GetFileLength()
+			mediaURL(img), img.GetMediaKey(), img.GetFileSHA256(), img.GetFileEncSHA256(), img.GetFileLength()
 	}
 	if vid := msg.GetVideoMessage(); vid != nil {
 		return "video", "video_" + time.Now().Format("20060102_150405") + ".mp4",
-			vid.GetURL(), vid.GetMediaKey(), vid.GetFileSHA256(), vid.GetFileEncSHA256(), vid.GetFileLength()
+			mediaURL(vid), vid.GetMediaKey(), vid.GetFileSHA256(), vid.GetFileEncSHA256(), vid.GetFileLength()
 	}
 	if aud := msg.GetAudioMessage(); aud != nil {
 		return "audio", "audio_" + time.Now().Format("20060102_150405") + ".ogg",
-			aud.GetURL(), aud.GetMediaKey(), aud.GetFileSHA256(), aud.GetFileEncSHA256(), aud.GetFileLength()
+			mediaURL(aud), aud.GetMediaKey(), aud.GetFileSHA256(), aud.GetFileEncSHA256(), aud.GetFileLength()
 	}
 	if doc := msg.GetDocumentMessage(); doc != nil {
 		fname := doc.GetFileName()
@@ -368,7 +375,7 @@ func extractMediaInfo(msg *waProto.Message) (mediaType string, filename string, 
 			fname = "document_" + time.Now().Format("20060102_150405")
 		}
 		return "document", fname,
-			doc.GetURL(), doc.GetMediaKey(), doc.GetFileSHA256(), doc.GetFileEncSHA256(), doc.GetFileLength()
+			mediaURL(doc), doc.GetMediaKey(), doc.GetFileSHA256(), doc.GetFileEncSHA256(), doc.GetFileLength()
 	}
 
 	return "", "", "", nil, nil, nil, 0
@@ -502,6 +509,10 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 		logger.Warnf("Failed to store chat: %v", err)
 	}
 
+	if storeControlMessage(client, messageStore, msg) {
+		return
+	}
+
 	content := extractTextContent(msg.Message)
 	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := extractMediaInfo(msg.Message)
 
@@ -517,6 +528,9 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 	if err != nil {
 		logger.Warnf("Failed to store message: %v", err)
 		return
+	}
+	if err := messageStore.storeQuote(msg.Info.ID, chatJID, msg.Message); err != nil {
+		logger.Warnf("Failed to store quote: %v", err)
 	}
 
 	direction := "recv"
@@ -602,7 +616,14 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 		return true, mediaType, filename, absPath, nil
 	}
 
-	if url == "" || len(mediaKey) == 0 || len(fileSHA256) == 0 || len(fileEncSHA256) == 0 || fileLength == 0 {
+	// Channel media are not encrypted; whatsmeow expects nil then, not empty.
+	if strings.HasSuffix(chatJID, "@"+types.NewsletterServer) &&
+		(len(mediaKey) == 0 || len(fileEncSHA256) == 0) {
+		mediaKey, fileEncSHA256 = nil, nil
+	} else if len(mediaKey) == 0 || len(fileEncSHA256) == 0 {
+		return false, "", "", "", fmt.Errorf("incomplete media information for download")
+	}
+	if url == "" || len(fileSHA256) == 0 || fileLength == 0 {
 		return false, "", "", "", fmt.Errorf("incomplete media information for download")
 	}
 
@@ -1036,16 +1057,25 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 				continue
 			}
 
-			var content string
-			if msg.Message.Message != nil {
-				content = extractTextContent(msg.Message.Message)
+			// Unwraps disappearing messages and documents with caption.
+			body := msg.Message.Message
+			parsed, parseErr := client.ParseWebMessage(jid, msg.Message)
+			if parseErr == nil && parsed.Message != nil {
+				if storeControlMessage(client, messageStore, parsed) {
+					continue
+				}
+				messageStore.storeHistoryReactions(
+					parsed.Info, msg.Message.GetReactions(), *client.Store.ID)
+				body = parsed.Message
 			}
+
+			content := extractTextContent(body)
 
 			var mediaType, filename, url string
 			var mediaKey, fileSHA256, fileEncSHA256 []byte
 			var fileLength uint64
-			if msg.Message.Message != nil {
-				mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength = extractMediaInfo(msg.Message.Message)
+			if body != nil {
+				mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength = extractMediaInfo(body)
 			}
 
 			if content == "" && mediaType == "" {
@@ -1088,6 +1118,9 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 				logger.Warnf("Failed to store history message: %v", err)
 			} else {
 				syncedCount++
+				if err := messageStore.storeQuote(msgID, chatJID, body); err != nil {
+					logger.Warnf("Failed to store quote: %v", err)
+				}
 				// Only auto-download recent media — older URLs are typically expired.
 				if autoDownload && mediaType != "" && time.Since(msgTime) < 7*24*time.Hour {
 					scheduleMediaDownload(client, messageStore, msgID, chatJID)

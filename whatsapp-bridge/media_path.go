@@ -71,12 +71,26 @@ func hasSHA256(path string, want []byte) bool {
 	return string(h.Sum(nil)) == string(want)
 }
 
+// mediaURL returns where to download from. Channel media only have a direct path.
+func mediaURL(m interface {
+	GetURL() string
+	GetDirectPath() string
+}) string {
+	if url := m.GetURL(); url != "" {
+		return url
+	}
+	return m.GetDirectPath()
+}
+
 // extractDirectPathFromURL returns path and query of a WhatsApp media URL.
 // The query carries the signature (oh, oe); without it the server answers 403.
 func extractDirectPathFromURL(url string) string {
-	_, rest, found := strings.Cut(url, ".net/")
-	if !found {
-		return url
+	rest, isPath := strings.CutPrefix(url, "/")
+	if !isPath {
+		var found bool
+		if _, rest, found = strings.Cut(url, ".net/"); !found {
+			return url
+		}
 	}
 	if !strings.Contains(rest, "?") {
 		// whatsmeow appends "&hash=...", which needs an existing query.
