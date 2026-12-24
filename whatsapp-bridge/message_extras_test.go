@@ -171,8 +171,15 @@ func TestHistoryReactions(t *testing.T) {
 }
 
 func TestChannelMediaUsesDirectPath(t *testing.T) {
-	img := &waE2E.ImageMessage{DirectPath: proto.String("/o1/v/abc?oe=1")}
-	if got := extractDirectPathFromURL(mediaURL(img)); got != "/o1/v/abc?oe=1" {
-		t.Errorf("direct path = %q", got)
+	for url, want := range map[string]string{
+		"":                             "/o1/v/abc?oe=1",
+		"https://a.whatsapp.net":       "/o1/v/abc?oe=1",
+		"https://mmg.whatsapp.net/x?y": "/x?y",
+	} {
+		img := &waE2E.ImageMessage{
+			URL: proto.String(url), DirectPath: proto.String("/o1/v/abc?oe=1")}
+		if got := extractDirectPathFromURL(mediaURL(img)); got != want {
+			t.Errorf("%q: direct path = %q, want %q", url, got, want)
+		}
 	}
 }

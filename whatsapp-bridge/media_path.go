@@ -76,10 +76,12 @@ func mediaURL(m interface {
 	GetURL() string
 	GetDirectPath() string
 }) string {
-	if url := m.GetURL(); url != "" {
-		return url
+	// Some channel media carry a bare host name or a label instead of a URL.
+	url := m.GetURL()
+	if _, path, _ := strings.Cut(url, ".net/"); path == "" && m.GetDirectPath() != "" {
+		return m.GetDirectPath()
 	}
-	return m.GetDirectPath()
+	return url
 }
 
 // extractDirectPathFromURL returns path and query of a WhatsApp media URL.
